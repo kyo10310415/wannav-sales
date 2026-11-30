@@ -61,14 +61,15 @@ function addReport({
   result,
   parentId = null,
   interviewer = '営業A',
+  sheetType = 'as',
 } = {}) {
   const nameEmail = `${name.replace(/[\s\u3000]/g, '').toLowerCase()}::${email.toLowerCase()}`;
   const inserted = db.prepare(`
     INSERT INTO sales_reports (
       interviewer_id, interviewer_name, applicant_full_name, applicant_email,
       interview_date, result, applicant_name_email, parent_id, sheet_type
-    ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, 'as')
-  `).run(interviewer, name, email, date, result, nameEmail, parentId);
+    ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(interviewer, name, email, date, result, nameEmail, parentId, sheetType);
   return Number(inserted.lastInsertRowid);
 }
 
@@ -85,6 +86,79 @@ async function summary(extra = {}) {
   assert.equal(response.status, 200, text);
   return JSON.parse(text);
 }
+
+function addInterviewDate(key, date) {
+  db.prepare(`
+    INSERT INTO applicant_interview_dates (applicant_key, interview_date, source)
+    VALUES (?, ?, 'calendar')
+  `).run(key, date);
+}
+
+async function interviewDateCvr(type, sheetType = 'all') {
+  const params = new URLSearchParams({ type, sheet_type: sheetType });
+  const response = await fetch(`${baseUrl}/api/stats/interview-date-cvr?${params}`, { headers });
+  const text = await response.text();
+  assert.equal(response.status, 200, text);
+  return JSON.parse(text);
+}
+
+test('面接実施日ベースCVRは当日以前で同じ日の実施報告がある応募者だけ数える', async () => {
+  const { yesterday, today, tomorrow } = db.prepare(`
+    SELECT date('now', '+9 hours', '-1 day') AS yesterday,
+           date('now', '+9 hours') AS today,
+           date('now', '+9 hours', '+1 day') AS tomorrow
+  `).get();
+
+  addInterviewDate('taro@example.com', yesterday);
+  addInterviewDate('TARO@example.com', yesterday);
+  const root = addReport({ date: yesterday, result: '契約' });
+  addReport({ date: yesterday, result: '契約', parentId: root });
+
+  addInterviewDate('today@example.com', today);
+  addReport({ email: 'today@example.com', date: today, result: '辞退' });
+
+  addInterviewDate('tomorrow@example.com', tomorrow);
+  addReport({ email: 'tomorrow@example.com', date: tomorrow, result: '契約' });
+
+  addInterviewDate('reservation-only@example.com', yesterday);
+  addInterviewDate('other-day@example.com', today);
+  addReport({ email: 'other-day@example.com', date: yesterday, result: '契約' });
+  addInterviewDate('missing-report-date@example.com', today);
+  addReport({ email: 'missing-report-date@example.com', date: null, result: '契約' });
+
+  for (const [index, result] of ['飛び', 'AIレコメン', 'リスケ', 'クーリングオフ', 'クーリングオフ阻止', '', null].entries()) {
+    const email = `unconfirmed-${index}@example.com`;
+    addInterviewDate(email, yesterday);
+    addReport({ email, date: yesterday, result });
+  }
+
+  for (const type of ['month', 'week']) {
+    const data = await interviewDateCvr(type);
+    assert.equal(data.reduce((sum, row) => sum + row.total_interviewed, 0), 2, type);
+    assert.equal(data.reduce((sum, row) => sum + row.total_contracts, 0), 1, type);
+    assert.equal(data.reduce((sum, row) => sum + row.total_coolingoff, 0), 0, type);
+  }
+});
+
+test('面接実施日ベースCVRは対象シートの実施者に後日の契約・クーリングオフを紐づける', async () => {
+  addInterviewDate('山田　花子', '2026-07-15');
+  const root = addReport({ name: '山田 花子', email: '', date: '2026-07-15', result: '持ち帰り' });
+  addReport({ name: '山田花子', email: '', date: '2026-08-01', result: '契約', parentId: root });
+  addReport({ name: '山田花子', email: '', date: '2026-08-05', result: 'クーリングオフ', parentId: root });
+
+  addInterviewDate('gh@example.com', '2026-07-15');
+  addReport({ email: 'gh@example.com', date: '2026-07-15', result: '不合格', sheetType: 'gh' });
+  addReport({ email: 'gh@example.com', date: '2026-08-01', result: '契約', sheetType: 'as' });
+
+  assert.deepEqual(await interviewDateCvr('month', 'as'), [{
+    period: '2026-07', total_interviewed: 1, total_contracts: 1, total_coolingoff: 1,
+    cvr_interview: '100.0', coolingoff_rate: '100.0',
+  }]);
+  assert.deepEqual(await interviewDateCvr('month', 'gh'), [{
+    period: '2026-07', total_interviewed: 1, total_contracts: 0, total_coolingoff: 0,
+    cvr_interview: '0.0', coolingoff_rate: '0.0',
+  }]);
+});
 
 test('ケース1: 1人に飛び報告1件は飛び1件', async () => {
   addReport({ date: '2026-06-01', result: '飛び' });

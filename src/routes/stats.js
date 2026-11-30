@@ -9,6 +9,7 @@ const {
   RESULT_COOLING_OFF,
   RESULT_AI_RECOMMEND,
   sqlMetricDate,
+  sqlPersonKey,
   sqlEventKey,
 } = require('../services/reportMetrics');
 
@@ -517,13 +518,9 @@ router.get('/by-interviewer', authenticateToken, (req, res) => {
 // ============================================================
 // GET /api/stats/interview-date-cvr
 //   面接実施日（applicant_interview_dates.interview_date）ベースのCVR集計
-//   面接した月・週に「その人が最終的に契約したか」を集計する
+//   日本時間で当日以前かつ、同じ応募者・同じ日付の営業報告で実施を確認できた人を集計する。
+//   契約・クーリングオフは、実施を確認した人の後日の結果も面接した月・週に計上する。
 //   クエリパラメータ: type = 'month' | 'week'  (デフォルト: month)
-//
-//   結合ロジック:
-//     applicant_interview_dates.applicant_key
-//       = COALESCE(NULLIF(sr.email,''), sr.full_name)  （同じ形式）
-//     面接日が登録されている人だけを集計対象とする
 // ============================================================
 router.get('/interview-date-cvr', authenticateToken, (req, res) => {
   try {
@@ -535,37 +532,39 @@ router.get('/interview-date-cvr', authenticateToken, (req, res) => {
       ? isoWeekPeriod(`aid.interview_date`)
       : `strftime('%Y-%m', aid.interview_date)`;
 
-    // sheet_type フィルター条件
     const stCond = buildSheetTypeCondition(req.query.sheet_type);
-    const srWhereClause = stCond ? `AND ${stCond.replace(/\bsr\b/g, 'sr2')}` : '';
-
-    // メールを最優先で小文字化、メールがない場合のみ氏名を空白除去して照合。
-    // 氏名表記やメール大小文字の違いで集計対象から外れるのを防ぐ。
     const data = db.prepare(`
+      WITH reports AS (
+        SELECT ${sqlPersonKey('sr')} AS person_key,
+               date(sr.interview_date) AS interview_date,
+               TRIM(sr.result) AS result
+        FROM sales_reports sr
+        ${stCond ? `WHERE ${stCond}` : ''}
+      ),
+      confirmed_interviews AS (
+        SELECT DISTINCT person_key, interview_date
+        FROM reports
+        WHERE interview_date IS NOT NULL
+          AND result NOT IN (
+            '', '${RESULT_NOSHOW}', '${RESULT_AI_RECOMMEND}', 'リスケ',
+            '${RESULT_COOLING_OFF}', 'クーリングオフ阻止'
+          )
+      )
       SELECT
-        ${periodFmt} as period,
-        COUNT(DISTINCT aid.applicant_key) as total_interviewed,
-        COUNT(DISTINCT CASE
-          WHEN sr2.result IN ('契約', '契約＆職業案内', '契約＆職業案内（CP）')
-          THEN aid.applicant_key END) as total_contracts,
-        COUNT(DISTINCT CASE
-          WHEN sr2.result = 'クーリングオフ'
-          THEN aid.applicant_key END) as total_coolingoff
+        ${periodFmt} AS period,
+        COUNT(DISTINCT ci.person_key) AS total_interviewed,
+        COUNT(DISTINCT CASE WHEN ${CONTRACT_CONDITION} THEN ci.person_key END) AS total_contracts,
+        COUNT(DISTINCT CASE WHEN ${COOLINGOFF_CONDITION} THEN ci.person_key END) AS total_coolingoff
       FROM applicant_interview_dates aid
-      LEFT JOIN sales_reports sr2
-        ON (CASE
-              WHEN INSTR(TRIM(aid.applicant_key), '@') > 0
-                THEN 'email:' || LOWER(TRIM(aid.applicant_key))
-              ELSE 'name:' || LOWER(REPLACE(REPLACE(TRIM(aid.applicant_key), ' ', ''), '　', ''))
-            END)
-         = (CASE
-              WHEN NULLIF(TRIM(sr2.applicant_email), '') IS NOT NULL
-                THEN 'email:' || LOWER(TRIM(sr2.applicant_email))
-              ELSE 'name:' || LOWER(REPLACE(REPLACE(TRIM(sr2.applicant_full_name), ' ', ''), '　', ''))
-            END)
-        ${srWhereClause}
-      WHERE aid.interview_date IS NOT NULL
-        AND aid.interview_date != ''
+      JOIN confirmed_interviews ci
+        ON ci.interview_date = date(aid.interview_date)
+       AND ci.person_key = CASE
+             WHEN INSTR(TRIM(aid.applicant_key), '@') > 0
+               THEN 'email:' || LOWER(TRIM(aid.applicant_key))
+             ELSE 'name:' || LOWER(REPLACE(REPLACE(TRIM(aid.applicant_key), ' ', ''), '　', ''))
+           END
+      JOIN reports sr ON sr.person_key = ci.person_key
+      WHERE ci.interview_date <= date('now', '+9 hours')
       GROUP BY period
       HAVING period IS NOT NULL
       ORDER BY period DESC
