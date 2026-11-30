@@ -191,9 +191,8 @@ const StatsPage = {
             <div class="card-body" style="padding:14px 16px">
               <div style="font-size:13px;color:var(--gray-600);line-height:1.6">
                 <i class="fas fa-info-circle" style="color:#3b82f6;margin-right:6px"></i>
-                <strong>面接実施日ベースCVR</strong>：応募者一覧で入力した<strong>面接実施日</strong>を基準に、
-                その月・週に面接した人が最終的に<strong>契約したか</strong>を集計します。
-                営業報告の入力日ではなく、実際の面接日での分析が可能です。
+                <strong>面接実施日ベースCVR</strong>：応募者一覧の面接日が今日以前（日本時間）で、
+                同じ日の営業報告で実施を確認できた人を集計し、最終的な<strong>契約率</strong>を表示します。
               </div>
             </div>
           </div>
@@ -1200,7 +1199,7 @@ const StatsPage = {
 
     const renderTable = (data, type) => {
       if (!data.length) {
-        return `<div class="empty-state" style="padding:30px"><i class="fas fa-calendar-times"></i><p>面接実施日が登録されているデータがありません</p></div>`;
+        return `<div class="empty-state" style="padding:30px"><i class="fas fa-calendar-times"></i><p>営業報告で実施を確認できた面接がありません</p></div>`;
       }
       const maxCvr = Math.max(...data.map(d => parseFloat(d.cvr_interview) || 0));
       return `
@@ -1265,7 +1264,7 @@ const StatsPage = {
         </div>
         <div style="padding:10px 16px;font-size:11px;color:var(--gray-400);border-top:1px solid var(--gray-100)">
           <i class="fas fa-info-circle" style="margin-right:4px"></i>
-          面接実施数は応募者一覧で登録した「面接実施日」ベース。CVR = 同一人物が最終的に契約に至った割合。
+          面接実施数は同じ日の営業報告で実施を確認できた人数。CVRはそのうち最終的に契約に至った割合です。
         </div>`;
     };
 
