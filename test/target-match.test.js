@@ -44,11 +44,13 @@ test('Notionの同居人の選択肢を点数と実際の記載に反映する',
     ['お一人住まい', '一致', 10],
     ['パートナーとの同居', '不一致', 0],
     ['ルームシェア', '不一致', 0],
-    ['社宅・寮', '情報不足', 0],
+    ['社宅・寮', '不一致', 0],
+    ['その他', '不一致', 0],
     [null, '情報不足', 0],
+    ['　 ', '情報不足', 0],
   ]) {
     const { breakdown } = scoreTargetMatch({ cohabitants }, '2025-05-20');
-    assert.deepEqual(breakdown[1], { label: 'お住まい', points, status, evidence: cohabitants });
+    assert.deepEqual(breakdown[1], { label: 'お住まい', points, status, evidence: cohabitants?.trim() || null });
   }
 });
 
@@ -72,7 +74,7 @@ test('対象の営業報告だけ採点し、同じデータを再実行して�
     VALUES (?, ?, ?, ?, ?, ?)
   `);
   insertProfile.run('N-101', pageId, '200000', 'ご実家', '2000-05-20', 'パート');
-  insertProfile.run(null, '11111111-2222-3333-4444-555555555555', null, null, null, '会社員');
+  insertProfile.run(null, '11111111-2222-3333-4444-555555555555', null, '社宅・寮', null, '会社員');
 
   const insert = db.prepare(`
     INSERT INTO sales_reports
@@ -96,13 +98,18 @@ test('対象の営業報告だけ採点し、同じデータを再実行して�
   db.prepare(`
     UPDATE sales_reports SET new_prompt_match_rate = 90, new_prompt_match_breakdown = ? WHERE id = ?
   `).run(JSON.stringify([{ label: 'お住まい', points: 0, status: '情報不足' }]), linked);
+  db.prepare(`
+    UPDATE sales_reports SET new_prompt_match_rate = 0, new_prompt_match_breakdown = ? WHERE id = ?
+  `).run(JSON.stringify([{ label: 'お住まい', points: 0, status: '情報不足', evidence: '社宅・寮' }]), zero);
   assert.deepEqual(refreshTargetMatches(db), { scored: 3, profiles: 2, changed: 3, ratesChanged: 1 });
   const get = db.prepare('SELECT new_prompt_match_rate AS score, new_prompt_match_breakdown AS breakdown FROM sales_reports WHERE id = ?');
   assert.equal(get.get(linked).score, 100);
   assert.equal(JSON.parse(get.get(linked).breakdown)[1].evidence, 'ご実家');
   assert.equal(get.get(followUp).score, 100);
   assert.equal(get.get(zero).score, 0);
-  assert.equal(JSON.parse(get.get(zero).breakdown).length, 4);
+  const zeroBreakdown = JSON.parse(get.get(zero).breakdown);
+  assert.equal(zeroBreakdown.length, 4);
+  assert.deepEqual(zeroBreakdown[1], { label: 'お住まい', points: 0, status: '不一致', evidence: '社宅・寮' });
   for (const id of [unlinked, future, noDate, ...noShows]) assert.equal(get.get(id).score, null);
   assert.deepEqual(refreshTargetMatches(db), { scored: 3, profiles: 2, changed: 0, ratesChanged: 0 });
 

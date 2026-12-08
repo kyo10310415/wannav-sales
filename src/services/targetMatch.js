@@ -45,8 +45,7 @@ function housingStatus(value) {
   const text = normalize(value);
   if (/^ご?実家(暮らし|住まい|住み)?$|^お?[一1]人(暮らし|住まい)$/.test(text)) return MATCH;
   if (/^(独り暮らし|独居|単身(生活)?|同居人なし|なし|いない|自分のみ)$/.test(text)) return MATCH;
-  if (/^(シェアハウス|ルームシェア|同棲|配偶者(と同居)?|夫婦二人暮らし|パートナーとの?同居)$/.test(text)) return MISMATCH;
-  return UNKNOWN;
+  return text ? MISMATCH : UNKNOWN;
 }
 
 function validDate(value) {
