@@ -35,5 +35,19 @@
     },
     "order": ["id"],
     "history": "event"
+  },
+  "target_matches": {
+    "title": "売上管理：新プロンプト一致率・内訳・判定根拠（応募者・面接日ごと）",
+    "description": "営業報告に保存された採点結果。新プロンプト一致率は0～100。内訳は月収、お住まい、ご年齢、職業の順で、label（項目）、points（点数）、status（判定）、evidence（根拠、未取得はnull）を返します。同一応募者・面接日は最新の採点済み報告を使用します。",
+    "fields": {
+      "id": "number",
+      "student_id": "text",
+      "name": "text",
+      "interview_date": "text",
+      "new_prompt_match_rate": "number",
+      "new_prompt_match_breakdown": "json"
+    },
+    "order": ["interview_date", "id"],
+    "history": "event"
   }
 }

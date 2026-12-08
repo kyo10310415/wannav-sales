@@ -167,6 +167,12 @@ function createReader({
       if (sqlite) {
         const { sql, params } = buildSelect(d, request, "sqlite");
         rows = sqlite.prepare(sql).all(...params);
+        for (const [field, type] of Object.entries(d.fields)) {
+          if (type !== "json") continue;
+          for (const row of rows) {
+            if (typeof row[field] === "string") row[field] = JSON.parse(row[field]);
+          }
+        }
       } else {
         const db = await pool.connect();
         try {
