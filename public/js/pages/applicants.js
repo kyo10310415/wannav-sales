@@ -1003,7 +1003,7 @@ const ApplicantsPage = {
             onclick="ApplicantsPage.openSukuukun('${safeId}')">
             🤖 すくう君
           </button>
-          <button class="btn btn-xs" title="すくう君・発話比率の過去結果を確認"
+          <button class="btn btn-xs" title="新プロンプト一致率・すくう君・発話比率の過去結果を確認"
             style="font-size:10px;padding:2px 5px;background:#f0fdf4;border:1px solid #4ade80;color:#166534;border-radius:4px;white-space:nowrap;cursor:pointer"
             onclick="ApplicantsPage.viewSukuukunHistory('${safeId}')">
             📋 過去結果
@@ -1436,7 +1436,14 @@ const ApplicantsPage = {
     const appKey = this._applicantKey(a);
     try {
       const data = await API.sukuukun.byApplicant(appKey);
-      SukuukunHistoryModal.open(a.full_name || appKey, data);
+      const matchReport = this.getReportsForApplicant(a)
+        .filter(report => Number.isInteger(report.new_prompt_match_rate) && report.interview_date?.trim())
+        .sort((left, right) => right.interview_date.trim().localeCompare(left.interview_date.trim()) || right.id - left.id)[0];
+      const targetMatch = matchReport && {
+        score: matchReport.new_prompt_match_rate,
+        breakdown: JSON.parse(matchReport.new_prompt_match_breakdown),
+      };
+      SukuukunHistoryModal.open(a.full_name || appKey, { ...data, targetMatch });
     } catch (e) {
       Utils.notify('履歴の取得に失敗しました: ' + e.message, 'error');
     }

@@ -3,6 +3,7 @@ const express = require('express');
 const router  = express.Router();
 const db      = require('../database');
 const { authenticateToken } = require('../middleware/auth');
+const { refreshTargetMatches } = require('../services/targetMatch');
 
 // 一覧・CSVで必要な列だけを返す。raw_json は巨大化するためAPI応答には含めない。
 const PROFILE_SELECT_COLUMNS = `
@@ -218,11 +219,12 @@ async function syncNotionProfiles() {
       upsert.run(record);
       saved++;
     }
-    return saved;
+    return { saved, targetMatches: refreshTargetMatches(db) };
   });
 
-  const saved = syncAll(allPages);
+  const { saved, targetMatches } = syncAll(allPages);
   console.log(`[NotionSync] ${allPages.length}件取得 / ${saved}件保存 at ${new Date().toISOString()}`);
+  console.log(`[TargetMatch] Notion同期後: ${targetMatches.profiles}人 / ${targetMatches.scored}件採点済み / ${targetMatches.changed}件更新`);
   return { total: allPages.length, saved };
 }
 

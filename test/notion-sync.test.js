@@ -134,6 +134,25 @@ test('後から学籍番号が設定されたNotionページは同じレコー�
   assert.equal(rows[0].student_number, 'N-100');
 });
 
+test('Notion同期で営業報告に新プロンプト一致率を反映する', async () => {
+  const { lastInsertRowid: reportId } = db.prepare(`
+    INSERT INTO sales_reports
+      (interviewer_id, interviewer_name, applicant_full_name, student_number, interview_date, result)
+    VALUES (1, '担当者', '採点対象', 'N-200', '2025-05-20', '辞退')
+  `).run();
+  const getScore = db.prepare('SELECT new_prompt_match_rate AS score FROM sales_reports WHERE id = ?');
+  assert.equal(getScore.get(reportId).score, null);
+  const pageId = 'aa111111-2222-3333-4444-555555555555';
+
+  mockNotionPages([notionPage({ id: pageId, studentNumber: 'N-200', monthlyIncome: 200000 })]);
+  await syncNotionProfiles();
+  assert.equal(getScore.get(reportId).score, 40);
+
+  mockNotionPages([notionPage({ id: pageId, studentNumber: 'N-200', monthlyIncome: 199999 })]);
+  await syncNotionProfiles();
+  assert.equal(getScore.get(reportId).score, 0);
+});
+
 test('プロファイル一覧APIは巨大なraw_jsonをレスポンスに含めない', async () => {
   db.prepare(`
     INSERT INTO notion_profiles (

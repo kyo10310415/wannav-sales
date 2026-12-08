@@ -1,6 +1,6 @@
 // すくう君 過去結果確認モーダル
 // SukuukunHistoryModal.open(applicantName, data)
-//   data: { applicant_key, evaluations: [...], speeches: [...] }
+//   data: { applicant_key, evaluations: [...], speeches: [...], targetMatch? }
 const SukuukunHistoryModal = {
 
   open(applicantName, data) {
@@ -28,6 +28,17 @@ const SukuukunHistoryModal = {
 
     const hasEval   = evaluations.length > 0;
     const hasSpeech = speeches.length > 0;
+    const targetMatch = data.targetMatch;
+    const targetMatchHtml = targetMatch ? `
+      <section style="padding:12px 16px;background:#f0fdf4;border-bottom:1px solid #bbf7d0">
+        <h3 style="font-size:14px;margin:0 0 6px;color:#166534">新プロンプト一致率 <strong>${Utils.escHtml(String(targetMatch.score))}%</strong></h3>
+        <div style="font-size:12px;color:#374151;margin-bottom:4px">一致率の内訳</div>
+        <ul style="display:flex;flex-wrap:wrap;gap:4px 12px;list-style:none;padding:0;margin:0;font-size:12px;color:#374151">
+          ${targetMatch.breakdown.map(({ label, points, status }) => `
+            <li>${Utils.escHtml(label)}${Utils.escHtml(String(points))}点（${Utils.escHtml(status)}）</li>
+          `).join('')}
+        </ul>
+      </section>` : '';
 
     const noDataHtml = `
       <div style="text-align:center;padding:40px 20px;color:#9ca3af">
@@ -130,8 +141,9 @@ const SukuukunHistoryModal = {
         </div>
 
         <div class="modal-body" style="padding:0;max-height:78vh;overflow-y:auto" id="skh-body">
+          ${targetMatchHtml}
           ${(!hasEval && !hasSpeech)
-            ? noDataHtml
+            ? (targetMatchHtml ? '' : noDataHtml)
             : `
               <!-- タブ -->
               <div style="display:flex;border-bottom:2px solid #e5e7eb;background:#f9fafb">

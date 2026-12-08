@@ -2,6 +2,7 @@ const Database = require('better-sqlite3');
 const path = require('path');
 const bcrypt = require('bcryptjs');
 const fs = require('fs');
+const { refreshTargetMatches } = require('./services/targetMatch');
 
 // Renderでは /var/data をマウントポイントとして使用
 const DB_PATH = process.env.DB_PATH ||
@@ -55,6 +56,8 @@ function initializeDatabase() {
       lesson_start_date TEXT,
       character_rights TEXT,
       details TEXT,
+      new_prompt_match_rate INTEGER CHECK (new_prompt_match_rate BETWEEN 0 AND 100),
+      new_prompt_match_breakdown TEXT,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (interviewer_id) REFERENCES users(id)
@@ -121,6 +124,12 @@ function initializeDatabase() {
 
   // Migration: sales_reports に新カラムを追加
   const srCols = db.prepare('PRAGMA table_info(sales_reports)').all().map(c => c.name);
+  if (!srCols.includes('new_prompt_match_rate')) {
+    db.exec('ALTER TABLE sales_reports ADD COLUMN new_prompt_match_rate INTEGER CHECK (new_prompt_match_rate BETWEEN 0 AND 100)');
+  }
+  if (!srCols.includes('new_prompt_match_breakdown')) {
+    db.exec('ALTER TABLE sales_reports ADD COLUMN new_prompt_match_breakdown TEXT');
+  }
   if (!srCols.includes('interview_date')) {
     db.exec('ALTER TABLE sales_reports ADD COLUMN interview_date TEXT');
     console.log('Migration: sales_reports.interview_date column added');
@@ -427,5 +436,7 @@ function initializeDatabase() {
 }
 
 initializeDatabase();
+const targetMatches = refreshTargetMatches(db);
+console.log(`[TargetMatch] 起動時: ${targetMatches.profiles}人 / ${targetMatches.scored}件採点済み / ${targetMatches.changed}件更新`);
 
 module.exports = db;
