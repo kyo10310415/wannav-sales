@@ -33,9 +33,9 @@ const SukuukunHistoryModal = {
       <section style="padding:12px 16px;background:#f0fdf4;border-bottom:1px solid #bbf7d0">
         <h3 style="font-size:14px;margin:0 0 6px;color:#166534">新プロンプト一致率 <strong>${Utils.escHtml(String(targetMatch.score))}%</strong></h3>
         <div style="font-size:12px;color:#374151;margin-bottom:4px">一致率の内訳</div>
-        <ul style="display:flex;flex-wrap:wrap;gap:4px 12px;list-style:none;padding:0;margin:0;font-size:12px;color:#374151">
-          ${targetMatch.breakdown.map(({ label, points, status }) => `
-            <li>${Utils.escHtml(label)}${Utils.escHtml(String(points))}点（${Utils.escHtml(status)}）</li>
+        <ul style="display:grid;gap:4px;list-style:none;padding:0;margin:0;font-size:12px;color:#374151;overflow-wrap:anywhere">
+          ${targetMatch.breakdown.map(({ label, points, status, evidence }) => `
+            <li>${Utils.escHtml(label)}${Utils.escHtml(String(points))}点（${Utils.escHtml(status)}）：${Utils.escHtml(evidence || 'データ取得できず')}</li>
           `).join('')}
         </ul>
       </section>` : '';

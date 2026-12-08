@@ -437,6 +437,6 @@ function initializeDatabase() {
 
 initializeDatabase();
 const targetMatches = refreshTargetMatches(db);
-console.log(`[TargetMatch] 起動時: ${targetMatches.profiles}人 / ${targetMatches.scored}件採点済み / ${targetMatches.changed}件更新`);
+console.log(`[TargetMatch] 起動時: ${targetMatches.profiles}人 / ${targetMatches.scored}件採点済み / ${targetMatches.changed}件更新 / ${targetMatches.ratesChanged}件の一致率変更`);
 
 module.exports = db;

@@ -224,7 +224,7 @@ async function syncNotionProfiles() {
 
   const { saved, targetMatches } = syncAll(allPages);
   console.log(`[NotionSync] ${allPages.length}件取得 / ${saved}件保存 at ${new Date().toISOString()}`);
-  console.log(`[TargetMatch] Notion同期後: ${targetMatches.profiles}人 / ${targetMatches.scored}件採点済み / ${targetMatches.changed}件更新`);
+  console.log(`[TargetMatch] Notion同期後: ${targetMatches.profiles}人 / ${targetMatches.scored}件採点済み / ${targetMatches.changed}件更新 / ${targetMatches.ratesChanged}件の一致率変更`);
   return { total: allPages.length, saved };
 }
 

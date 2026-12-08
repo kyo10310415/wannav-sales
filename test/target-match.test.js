@@ -38,6 +38,31 @@ test('不一致と情報不足は区別して0点で保存する', () => {
   assert.equal(scoreTargetMatch({ monthly_income: '19万円' }, '2025-05-20').breakdown[0].status, '不一致');
 });
 
+test('Notionの同居人の選択肢を点数と実際の記載に反映する', () => {
+  for (const [cohabitants, status, points] of [
+    ['ご実家', '一致', 10],
+    ['お一人住まい', '一致', 10],
+    ['パートナーとの同居', '不一致', 0],
+    ['ルームシェア', '不一致', 0],
+    ['社宅・寮', '情報不足', 0],
+    [null, '情報不足', 0],
+  ]) {
+    const { breakdown } = scoreTargetMatch({ cohabitants }, '2025-05-20');
+    assert.deepEqual(breakdown[1], { label: 'お住まい', points, status, evidence: cohabitants });
+  }
+});
+
+test('判定根拠に月収、面接日時点の年齢、雇用形態を保存する', () => {
+  const result = scoreTargetMatch({
+    monthly_income: '100000',
+    birth_date: '1985-05-20',
+    current_job: '正社員',
+  }, '2025-05-20');
+  assert.equal(result.score, 30);
+  assert.deepEqual(result.breakdown.map(item => item.evidence), ['月収10万円', null, '40歳', '正社員']);
+  assert.equal(scoreTargetMatch({ monthly_income: '18万〜22万円' }, '2025-05-20').breakdown[0].evidence, '月収18万〜22万円');
+});
+
 test('対象の営業報告だけ採点し、同じデータを再実行しても更新しない', () => {
   const userId = db.prepare('SELECT id FROM users WHERE role = ?').get('admin').id;
   const pageId = '12345678-90ab-cdef-1234-567890abcdef';
@@ -46,7 +71,7 @@ test('対象の営業報告だけ採点し、同じデータを再実行して�
       (student_number, notion_page_id, monthly_income, cohabitants, birth_date, current_job)
     VALUES (?, ?, ?, ?, ?, ?)
   `);
-  insertProfile.run('N-101', pageId, '200000', '実家', '2000-05-20', 'パート');
+  insertProfile.run('N-101', pageId, '200000', 'ご実家', '2000-05-20', 'パート');
   insertProfile.run(null, '11111111-2222-3333-4444-555555555555', null, null, null, '会社員');
 
   const insert = db.prepare(`
@@ -68,16 +93,20 @@ test('対象の営業報告だけ採点し、同じデータを再実行して�
   const noShows = ['', '飛び', 'リスケ', 'AIレコメン', 'クーリングオフ', 'クーリングオフ阻止']
     .map(result => addReport({ student: 'N-101', result }));
 
-  assert.deepEqual(refreshTargetMatches(db), { scored: 3, profiles: 2, changed: 3 });
+  db.prepare(`
+    UPDATE sales_reports SET new_prompt_match_rate = 90, new_prompt_match_breakdown = ? WHERE id = ?
+  `).run(JSON.stringify([{ label: 'お住まい', points: 0, status: '情報不足' }]), linked);
+  assert.deepEqual(refreshTargetMatches(db), { scored: 3, profiles: 2, changed: 3, ratesChanged: 1 });
   const get = db.prepare('SELECT new_prompt_match_rate AS score, new_prompt_match_breakdown AS breakdown FROM sales_reports WHERE id = ?');
   assert.equal(get.get(linked).score, 100);
+  assert.equal(JSON.parse(get.get(linked).breakdown)[1].evidence, 'ご実家');
   assert.equal(get.get(followUp).score, 100);
   assert.equal(get.get(zero).score, 0);
   assert.equal(JSON.parse(get.get(zero).breakdown).length, 4);
   for (const id of [unlinked, future, noDate, ...noShows]) assert.equal(get.get(id).score, null);
-  assert.deepEqual(refreshTargetMatches(db), { scored: 3, profiles: 2, changed: 0 });
+  assert.deepEqual(refreshTargetMatches(db), { scored: 3, profiles: 2, changed: 0, ratesChanged: 0 });
 
   db.prepare('UPDATE sales_reports SET result = ? WHERE id = ?').run('飛び', linked);
-  assert.deepEqual(refreshTargetMatches(db), { scored: 2, profiles: 2, changed: 1 });
+  assert.deepEqual(refreshTargetMatches(db), { scored: 2, profiles: 2, changed: 1, ratesChanged: 0 });
   assert.deepEqual(get.get(linked), { score: null, breakdown: null });
 });

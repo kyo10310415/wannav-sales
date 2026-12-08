@@ -43,8 +43,9 @@ function incomeStatus(value) {
 
 function housingStatus(value) {
   const text = normalize(value);
-  if (/^(実家(暮らし|住まい|住み)?|[一1]人(暮らし|住まい)|独り暮らし|独居|単身(生活)?|同居人なし|なし|いない|自分のみ)$/.test(text)) return MATCH;
-  if (/^(シェアハウス|ルームシェア|同棲|配偶者(と同居)?|夫婦二人暮らし|パートナーと同居)$/.test(text)) return MISMATCH;
+  if (/^ご?実家(暮らし|住まい|住み)?$|^お?[一1]人(暮らし|住まい)$/.test(text)) return MATCH;
+  if (/^(独り暮らし|独居|単身(生活)?|同居人なし|なし|いない|自分のみ)$/.test(text)) return MATCH;
+  if (/^(シェアハウス|ルームシェア|同棲|配偶者(と同居)?|夫婦二人暮らし|パートナーとの?同居)$/.test(text)) return MISMATCH;
   return UNKNOWN;
 }
 
@@ -54,12 +55,11 @@ function validDate(value) {
   return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value);
 }
 
-function ageStatus(birthDate, interviewDate) {
+function interviewAge(birthDate, interviewDate) {
   const birthday = String(birthDate ?? '').split('T', 1)[0];
-  if (!validDate(birthday) || birthday > interviewDate) return UNKNOWN;
+  if (!validDate(birthday) || !validDate(interviewDate) || birthday > interviewDate) return null;
   const years = Number(interviewDate.slice(0, 4)) - Number(birthday.slice(0, 4));
-  const age = years - Number(interviewDate.slice(5) < birthday.slice(5));
-  return age >= 25 && age <= 27 ? MATCH : MISMATCH;
+  return years - Number(interviewDate.slice(5) < birthday.slice(5));
 }
 
 function employmentStatus(currentJob, jobType) {
@@ -72,13 +72,26 @@ function employmentStatus(currentJob, jobType) {
   return UNKNOWN;
 }
 
+function incomeEvidence(value) {
+  const text = String(value ?? '').trim().replace(/^月収[:：]?\s*/, '');
+  if (!text) return null;
+  const yen = parseIncomeAmount(normalize(text));
+  if (yen === null) return `月収${text}`;
+  return yen > 0 && yen % 10000 === 0
+    ? `月収${yen / 10000}万円`
+    : `月収${yen.toLocaleString('ja-JP')}円`;
+}
+
 function scoreTargetMatch(profile, interviewDate) {
+  const age = interviewAge(profile.birth_date, interviewDate);
+  const ageStatus = age === null ? UNKNOWN : age >= 25 && age <= 27 ? MATCH : MISMATCH;
+  const jobs = [profile.current_job, profile.job_type].map(value => value?.trim()).filter(Boolean);
   const breakdown = [
-    { label: '月収', max: 40, status: incomeStatus(profile.monthly_income) },
-    { label: 'お住まい', max: 10, status: housingStatus(profile.cohabitants) },
-    { label: 'ご年齢', max: 20, status: ageStatus(profile.birth_date, interviewDate) },
-    { label: '職業', max: 30, status: employmentStatus(profile.current_job, profile.job_type) },
-  ].map(({ label, max, status }) => ({ label, points: status === MATCH ? max : 0, status }));
+    { label: '月収', max: 40, status: incomeStatus(profile.monthly_income), evidence: incomeEvidence(profile.monthly_income) },
+    { label: 'お住まい', max: 10, status: housingStatus(profile.cohabitants), evidence: profile.cohabitants?.trim() || null },
+    { label: 'ご年齢', max: 20, status: ageStatus, evidence: age === null ? null : `${age}歳` },
+    { label: '職業', max: 30, status: employmentStatus(profile.current_job, profile.job_type), evidence: [...new Set(jobs)].join('／') || null },
+  ].map(({ label, max, status, evidence }) => ({ label, points: status === MATCH ? max : 0, status, evidence }));
   return { score: breakdown.reduce((sum, item) => sum + item.points, 0), breakdown };
 }
 
@@ -122,6 +135,7 @@ function refreshTargetMatches(db) {
     const profileIds = new Set();
     let scored = 0;
     let changed = 0;
+    let ratesChanged = 0;
     for (const report of reports) {
       const date = report.interview_date?.trim() ?? '';
       const linked = linkedProfiles.get(reportPersonKey(report));
@@ -136,13 +150,14 @@ function refreshTargetMatches(db) {
         breakdown = JSON.stringify(match.breakdown);
         profileIds.add(profile.id);
         scored++;
+        if (report.new_prompt_match_rate !== null && score !== report.new_prompt_match_rate) ratesChanged++;
       }
       if (score !== report.new_prompt_match_rate || breakdown !== report.new_prompt_match_breakdown) {
         save.run(score, breakdown, report.id);
         changed++;
       }
     }
-    return { scored, profiles: profileIds.size, changed };
+    return { scored, profiles: profileIds.size, changed, ratesChanged };
   }).immediate();
 }
 

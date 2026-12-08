@@ -59,13 +59,14 @@ function notionText(value) {
   };
 }
 
-function notionPage({ id, studentNumber = '', monthlyIncome = null, savings = null }) {
+function notionPage({ id, studentNumber = '', monthlyIncome = null, savings = null, cohabitants = null }) {
   return {
     id,
     properties: {
       '学籍番号': notionText(studentNumber),
       '月収（全桁記入）': { type: 'number', number: monthlyIncome },
       '貯蓄（全桁記入）': { type: 'number', number: savings },
+      '同居人': { type: 'select', select: cohabitants === null ? null : { name: cohabitants } },
     },
   };
 }
@@ -140,13 +141,18 @@ test('Notion同期で営業報告に新プロンプト一致率を反映する',
       (interviewer_id, interviewer_name, applicant_full_name, student_number, interview_date, result)
     VALUES (1, '担当者', '採点対象', 'N-200', '2025-05-20', '辞退')
   `).run();
-  const getScore = db.prepare('SELECT new_prompt_match_rate AS score FROM sales_reports WHERE id = ?');
+  const getScore = db.prepare(`
+    SELECT new_prompt_match_rate AS score, new_prompt_match_breakdown AS breakdown FROM sales_reports WHERE id = ?
+  `);
   assert.equal(getScore.get(reportId).score, null);
   const pageId = 'aa111111-2222-3333-4444-555555555555';
 
-  mockNotionPages([notionPage({ id: pageId, studentNumber: 'N-200', monthlyIncome: 200000 })]);
+  mockNotionPages([notionPage({ id: pageId, studentNumber: 'N-200', monthlyIncome: 200000, cohabitants: 'お一人住まい' })]);
   await syncNotionProfiles();
-  assert.equal(getScore.get(reportId).score, 40);
+  assert.equal(getScore.get(reportId).score, 50);
+  assert.deepEqual(JSON.parse(getScore.get(reportId).breakdown)[1], {
+    label: 'お住まい', points: 10, status: '一致', evidence: 'お一人住まい',
+  });
 
   mockNotionPages([notionPage({ id: pageId, studentNumber: 'N-200', monthlyIncome: 199999 })]);
   await syncNotionProfiles();
