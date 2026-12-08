@@ -2,6 +2,7 @@ const catalog = require("./catalog.json");
 const {
   sqlMetricDate,
   sqlEventKey,
+  sqlPersonKey,
   CONTRACT_RESULTS,
   RESULT_NOSHOW,
   RESULT_COOLING_OFF,
@@ -20,4 +21,15 @@ catalog.events.sql = `SELECT MIN(sr.id) AS id,
  MAX(CASE WHEN sr.result='${RESULT_AI_RECOMMEND}' THEN 1 ELSE 0 END) AS ai_recommend,
  MAX(CASE WHEN sr.result<>'${RESULT_COOLING_OFF}' THEN 1 ELSE 0 END) AS reservations
  FROM ${base} GROUP BY ${sqlEventKey()}`;
+catalog.target_matches.sql = `WITH ranked_matches AS (
+  SELECT sr.id, NULLIF(TRIM(sr.student_number), '') AS student_id,
+         sr.applicant_full_name AS name, TRIM(sr.interview_date) AS interview_date,
+         sr.new_prompt_match_rate, sr.new_prompt_match_breakdown,
+         ROW_NUMBER() OVER (
+           PARTITION BY ${sqlPersonKey()}, TRIM(sr.interview_date) ORDER BY sr.id DESC
+         ) AS report_rank
+  FROM sales_reports sr
+  WHERE sr.new_prompt_match_rate IS NOT NULL AND NULLIF(TRIM(sr.interview_date), '') IS NOT NULL
+) SELECT id, student_id, name, interview_date, new_prompt_match_rate, new_prompt_match_breakdown
+  FROM ranked_matches WHERE report_rank = 1`;
 module.exports = catalog;

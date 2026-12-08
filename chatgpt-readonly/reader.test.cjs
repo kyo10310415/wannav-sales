@@ -177,3 +177,38 @@ test("upstream errors with HTTP 400 remain private", async () => {
   assert.equal(JSON.stringify(result).includes("PRIVATE"), false);
   assert.ok(calls.includes("ROLLBACK"));
 });
+
+test("target matches expose saved rates and structured evidence for each interview", async (t) => {
+  const Database = require("better-sqlite3");
+  const salesCatalog = require("./sales-catalog.cjs");
+  const sqlite = new Database(":memory:");
+  t.after(() => sqlite.close());
+  sqlite.exec(`CREATE TABLE sales_reports (
+    id INTEGER PRIMARY KEY, student_number TEXT, applicant_full_name TEXT, applicant_email TEXT,
+    interview_date TEXT, new_prompt_match_rate INTEGER, new_prompt_match_breakdown TEXT
+  )`);
+  const insert = sqlite.prepare("INSERT INTO sales_reports VALUES (?, ?, ?, ?, ?, ?, ?)");
+  const breakdown = [
+    { label: "月収", points: 0, status: "不一致", evidence: "月収10万円" },
+    { label: "お住まい", points: 0, status: "不一致", evidence: "社宅・寮" },
+    { label: "ご年齢", points: 0, status: "不一致", evidence: "40歳" },
+    { label: "職業", points: 0, status: "情報不足", evidence: null },
+  ];
+  insert.run(1, "A-001", "応募者A", "a@example.test", "2026-10-01", 10, "[]");
+  insert.run(2, "A-001", "応募者A", " A@example.test ", " 2026-10-01 ", 0, JSON.stringify(breakdown));
+  insert.run(3, "A-001", "応募者A", "a@example.test", "2026-10-01", null, null);
+  insert.run(4, "A-001", "応募者A", "a@example.test", "2026-10-02", 10, "[]");
+  insert.run(5, "B-001", "応募者B", "b@example.test", "2026-10-01", null, null);
+  const read = createReader({ catalog: salesCatalog, sqlite, token: () => secret });
+  const published = await read({ method: "GET", authorization: auth, path: "/catalog" });
+  assert.equal(published.body.datasets.target_matches.fields.new_prompt_match_breakdown, "json");
+  const request = { dataset: "target_matches", filters: [{ field: "interview_date", op: "eq", value: "2026-10-01" }] };
+  const result = await read({ method: "GET", authorization: auth, path: "/query", input: request });
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.rows, [{
+    id: 2, student_id: "A-001", name: "応募者A", interview_date: "2026-10-01",
+    new_prompt_match_rate: 0, new_prompt_match_breakdown: breakdown,
+  }]);
+  const all = await read({ method: "GET", authorization: auth, path: "/query", input: { dataset: "target_matches" } });
+  assert.deepEqual(all.body.rows.map(row => row.id), [2, 4]);
+});
