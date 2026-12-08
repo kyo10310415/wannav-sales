@@ -93,7 +93,12 @@ test('照合できる学籍番号もNotion URLもない場合はnullを返す', 
 
 test('過去結果へ最新の対象面接の一致率を渡し、0%も表示対象にする', async () => {
   const applicant = { full_name: '対象応募者', email: 'match@example.com' };
-  const breakdown = [{ label: '月収', points: 0, status: '情報不足' }];
+  const breakdown = [
+    { label: '月収', points: 0, status: '不一致', evidence: '月収10万円' },
+    { label: 'お住まい', points: 0, status: '情報不足', evidence: null },
+    { label: 'ご年齢', points: 0, status: '不一致', evidence: '40歳' },
+    { label: '職業', points: 0, status: '情報不足', evidence: '<確認中>' },
+  ];
   ApplicantsPage._cache = { target: applicant, missing: { full_name: '対象外', email: 'missing@example.com' } };
   ApplicantsPage.reports = [
     { id: 3, applicant_email: applicant.email, interview_date: '2025-01-01', new_prompt_match_rate: 60 },
@@ -102,7 +107,7 @@ test('過去結果へ最新の対象面接の一致率を渡し、0%も表示対
   ];
   sandbox.API = { sukuukun: { byApplicant: async () => ({ evaluations: [], speeches: [] }) } };
   let html;
-  sandbox.Utils = { escHtml: value => value };
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'utils.js'), 'utf8'), sandbox);
   sandbox.document = {
     createElement: () => ({ style: {}, addEventListener() {} }),
     body: { appendChild: overlay => { html = overlay.innerHTML; } },
@@ -113,7 +118,10 @@ test('過去結果へ最新の対象面接の一致率を渡し、0%も表示対
 
   await ApplicantsPage.viewSukuukunHistory('target');
   assert.match(html, /新プロンプト一致率\s*<strong>0%/);
-  assert.match(html, /月収0点（情報不足）/);
+  assert.match(html, /月収0点（不一致）：月収10万円/);
+  assert.match(html, /お住まい0点（情報不足）：データ取得できず/);
+  assert.match(html, /ご年齢0点（不一致）：40歳/);
+  assert.match(html, /職業0点（情報不足）：&lt;確認中&gt;/);
   assert.doesNotMatch(html, /まだ記録がありません/);
   await ApplicantsPage.viewSukuukunHistory('missing');
   assert.doesNotMatch(html, /新プロンプト一致率/);
