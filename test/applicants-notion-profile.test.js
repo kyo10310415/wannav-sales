@@ -90,3 +90,32 @@ test('照合できる学籍番号もNotion URLもない場合はnullを返す', 
     null
   );
 });
+
+test('過去結果へ最新の対象面接の一致率を渡し、0%も表示対象にする', async () => {
+  const applicant = { full_name: '対象応募者', email: 'match@example.com' };
+  const breakdown = [{ label: '月収', points: 0, status: '情報不足' }];
+  ApplicantsPage._cache = { target: applicant, missing: { full_name: '対象外', email: 'missing@example.com' } };
+  ApplicantsPage.reports = [
+    { id: 3, applicant_email: applicant.email, interview_date: '2025-01-01', new_prompt_match_rate: 60 },
+    { id: 2, applicant_email: applicant.email, interview_date: '2025-03-01', new_prompt_match_rate: 0, new_prompt_match_breakdown: JSON.stringify(breakdown) },
+    { id: 1, applicant_email: applicant.email, interview_date: '2025-03-15', new_prompt_match_rate: null },
+  ];
+  sandbox.API = { sukuukun: { byApplicant: async () => ({ evaluations: [], speeches: [] }) } };
+  let html;
+  sandbox.Utils = { escHtml: value => value };
+  sandbox.document = {
+    createElement: () => ({ style: {}, addEventListener() {} }),
+    body: { appendChild: overlay => { html = overlay.innerHTML; } },
+    getElementById: id => id === 'skh-close' ? { addEventListener() {} } : null,
+  };
+  const modalSource = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'pages', 'sukuukun-history-modal.js'), 'utf8');
+  vm.runInContext(modalSource, sandbox);
+
+  await ApplicantsPage.viewSukuukunHistory('target');
+  assert.match(html, /新プロンプト一致率\s*<strong>0%/);
+  assert.match(html, /月収0点（情報不足）/);
+  assert.doesNotMatch(html, /まだ記録がありません/);
+  await ApplicantsPage.viewSukuukunHistory('missing');
+  assert.doesNotMatch(html, /新プロンプト一致率/);
+  assert.match(html, /まだ記録がありません/);
+});

@@ -8,6 +8,7 @@ const {
   RESULT_NOSHOW,
   RESULT_COOLING_OFF,
   RESULT_AI_RECOMMEND,
+  NON_CONFIRMED_INTERVIEW_RESULTS,
   sqlMetricDate,
   sqlPersonKey,
   sqlEventKey,
@@ -545,10 +546,7 @@ router.get('/interview-date-cvr', authenticateToken, (req, res) => {
         SELECT DISTINCT person_key, interview_date
         FROM reports
         WHERE interview_date IS NOT NULL
-          AND result NOT IN (
-            '', '${RESULT_NOSHOW}', '${RESULT_AI_RECOMMEND}', 'リスケ',
-            '${RESULT_COOLING_OFF}', 'クーリングオフ阻止'
-          )
+          AND result NOT IN (${NON_CONFIRMED_INTERVIEW_RESULTS.map(() => '?').join(', ')})
       )
       SELECT
         ${periodFmt} AS period,
@@ -569,7 +567,7 @@ router.get('/interview-date-cvr', authenticateToken, (req, res) => {
       HAVING period IS NOT NULL
       ORDER BY period DESC
       LIMIT ${limit}
-    `).all();
+    `).all(...NON_CONFIRMED_INTERVIEW_RESULTS);
 
     res.json(data.map(d => ({
       ...d,

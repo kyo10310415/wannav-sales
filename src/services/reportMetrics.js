@@ -9,6 +9,9 @@ const CONTRACT_RESULTS = [
 const RESULT_NOSHOW       = '飛び';
 const RESULT_COOLING_OFF  = 'クーリングオフ';
 const RESULT_AI_RECOMMEND = 'AIレコメン';
+const NON_CONFIRMED_INTERVIEW_RESULTS = [
+  '', RESULT_NOSHOW, RESULT_AI_RECOMMEND, 'リスケ', RESULT_COOLING_OFF, 'クーリングオフ阻止',
+];
 
 function normalizeName(value) {
   return String(value || '')
@@ -49,6 +52,10 @@ function isContractResult(result) {
 
 function isInterviewResult(result) {
   return result !== RESULT_NOSHOW && result !== RESULT_AI_RECOMMEND;
+}
+
+function isConfirmedInterviewResult(result) {
+  return !NON_CONFIRMED_INTERVIEW_RESULTS.includes(String(result ?? '').trim());
 }
 
 /**
@@ -132,6 +139,7 @@ module.exports = {
   RESULT_NOSHOW,
   RESULT_COOLING_OFF,
   RESULT_AI_RECOMMEND,
+  NON_CONFIRMED_INTERVIEW_RESULTS,
   normalizeName,
   normalizeEmail,
   reportPersonKey,
@@ -139,6 +147,7 @@ module.exports = {
   reportEventKey,
   isContractResult,
   isInterviewResult,
+  isConfirmedInterviewResult,
   dedupeReportResults,
   summarizeReportEvents,
   sqlMetricDate,
