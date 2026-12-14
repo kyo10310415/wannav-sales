@@ -187,6 +187,50 @@ function callGemini(systemPrompt, userMessage, apiKey) {
 }
 
 // ============================================================
+// OpenAI Responses API（すくう君の採点）
+// ============================================================
+
+async function callOpenAIEvaluation(systemPrompt, userMessage, apiKey) {
+  const response = await fetch('https://api.openai.com/v1/responses', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      model: 'gpt-6.2-sol',
+      input: [
+        { role: 'developer', content: systemPrompt },
+        { role: 'user', content: userMessage }
+      ],
+      reasoning: { effort: 'low' },
+      max_output_tokens: 65536,
+      store: false
+    }),
+    redirect: 'error',
+    signal: AbortSignal.timeout(180_000)
+  });
+
+  if (!response.ok) {
+    await response.body?.cancel();
+    return { error: `OpenAI APIエラー (${response.status})` };
+  }
+
+  const result = await response.json();
+  if (result.status !== 'completed') {
+    return { error: 'OpenAIの採点応答が完了しませんでした' };
+  }
+
+  const rawText = (result.output || [])
+    .filter(item => item.type === 'message' && item.role === 'assistant')
+    .flatMap(item => item.content || [])
+    .filter(part => part.type === 'output_text')
+    .map(part => part.text)
+    .join('');
+  return rawText.trim() ? { rawText } : { error: 'OpenAIの採点応答に本文がありません' };
+}
+
+// ============================================================
 // ソース一覧のシステムプロンプト文字列を組み立てる
 // ============================================================
 
@@ -515,9 +559,9 @@ router.post('/evaluate', authenticateToken, async (req, res) => {
     return res.status(400).json({ error: '文字起こしテキストが短すぎます（50文字以上必要）' });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.OPENAI_API_KEY?.trim();
   if (!apiKey) {
-    return res.status(500).json({ error: 'GEMINI_API_KEY が設定されていません' });
+    return res.status(500).json({ error: 'OPENAI_API_KEY が設定されていません' });
   }
 
   // 全ソースを読み込んでシステムプロンプトに組み込む
@@ -533,14 +577,8 @@ router.post('/evaluate', authenticateToken, async (req, res) => {
   const userMessage = `${header}以下は面接（セールス）の文字起こしです。採点・評価してください。\n\n---\n${transcript.trim()}\n---`;
 
   try {
-    const result = await callGemini(systemPrompt, userMessage, apiKey);
-
-    if (result.status !== 200) {
-      const errMsg = result.body?.error?.message || JSON.stringify(result.body).slice(0, 300);
-      return res.status(502).json({ error: `Gemini APIエラー (${result.status}): ${errMsg}` });
-    }
-
-    const rawText = extractGeminiText(result.body);
+    const { rawText, error } = await callOpenAIEvaluation(systemPrompt, userMessage, apiKey);
+    if (error) return res.status(502).json({ error });
 
     let evaluation;
     try {
@@ -590,8 +628,8 @@ router.post('/evaluate', authenticateToken, async (req, res) => {
 
     res.json({ ...evaluation, sourceCount: sources.length });
   } catch (err) {
-    console.error('[sukuukun] evaluate error:', err);
-    res.status(500).json({ error: 'すくう君の評価中にエラーが発生しました: ' + err.message });
+    console.error('[sukuukun] evaluate error:', err.name);
+    res.status(500).json({ error: 'すくう君の評価中にエラーが発生しました' });
   }
 });
 
