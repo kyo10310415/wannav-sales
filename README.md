@@ -37,6 +37,8 @@ cp .env.example .env
 
 すくう君の採点を使う場合は、`OPENAI_API_KEY` をサーバー環境変数に設定します。採点は OpenAI Responses API の `gpt-6.2-sol` を使用します。発話比率分析と売上分析には `GEMINI_API_KEY` を使用します。
 
+すくう君は採点結果を履歴に保存してから結果を表示します。結果を読み取れない場合や履歴に書き込めない場合は、保存できなかったことを画面に表示します。
+
 Googleカレンダーのユーザー連携では、`GOOGLE_REDIRECT_URI` を実際の本番URLの
 `/api/calendar/callback` に設定してください（未設定時は `RENDER_EXTERNAL_URL`、ローカルは
 `http://localhost:3000` を使用）。本番URLと同じオリジンで画面を開いてください。

@@ -1181,7 +1181,9 @@ NotebookLM・音声認識ツール等で書き起こしたテキストをその�
       });
 
       if (data.parseError) {
-        if (resultBody) resultBody.innerHTML = `<pre style="font-size:11px;padding:12px;white-space:pre-wrap;overflow-x:auto">${Utils.escHtml(data.raw||'')}</pre>`;
+        if (resultBody) resultBody.innerHTML = `
+          <div class="alert alert-error" role="alert">採点結果を読み取れなかったため、履歴に保存できませんでした。</div>
+          <pre style="font-size:11px;padding:12px;white-space:pre-wrap;overflow-x:auto">${Utils.escHtml(data.raw||'')}</pre>`;
         return;
       }
       this._renderEvalResult(data, transcript.length, applicantName, interviewerName, interviewResult);
