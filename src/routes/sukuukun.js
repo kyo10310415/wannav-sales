@@ -594,8 +594,8 @@ router.post('/evaluate', authenticateToken, async (req, res) => {
       if (jsonStart === -1 || jsonEnd === -1) throw new Error('JSON object not found');
       cleaned = cleaned.slice(jsonStart, jsonEnd + 1);
       evaluation = JSON.parse(cleaned);
-    } catch (e) {
-      // パース失敗時は生テキストを返す（フロントで表示）
+    } catch {
+      console.warn('[sukuukun] invalid evaluation JSON');
       return res.json({ raw: rawText, parseError: true });
     }
 
@@ -610,7 +610,7 @@ router.post('/evaluate', authenticateToken, async (req, res) => {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         applicantName || null,
-        applicantKey  || null,
+        applicantKey || applicantName || null,
         user?.id || null,
         user?.name || null,
         interviewerId || null,
@@ -622,8 +622,8 @@ router.post('/evaluate', authenticateToken, async (req, res) => {
         JSON.stringify(sources.map(s => ({ id: s.id, title: s.title })))
       );
     } catch (e) {
-      // 履歴保存失敗は無視（評価結果は返す）
-      console.warn('[sukuukun] history save failed:', e.message);
+      console.warn('[sukuukun] history save failed:', e.code || e.name);
+      return res.status(503).json({ error: '採点結果を履歴に保存できませんでした。時間をおいて再度お試しください。' });
     }
 
     res.json({ ...evaluation, sourceCount: sources.length });
@@ -1027,8 +1027,9 @@ router.get('/speech-stats/months', authenticateToken, async (req, res) => {
 // 採点履歴（最新10件）＋発話比率履歴（最新10件）を返す
 // ============================================================
 router.get('/by-applicant/:key', authenticateToken, (req, res) => {
-  const applicantKey = decodeURIComponent(req.params.key);
+  const applicantKey = req.params.key.trim();
   if (!applicantKey) return res.status(400).json({ error: '応募者キーが必要です' });
+  const keyCollation = applicantKey.includes('@') ? 'NOCASE' : 'BINARY';
 
   // 採点履歴
   const evaluations = db.prepare(`
@@ -1036,7 +1037,7 @@ router.get('/by-applicant/:key', authenticateToken, (req, res) => {
            interviewer_id, interviewer_name, interview_result,
            transcript_length, total_score, created_at
     FROM sukuukun_evaluations
-    WHERE applicant_key = ?
+    WHERE TRIM(applicant_key) = ? COLLATE ${keyCollation}
     ORDER BY created_at DESC
     LIMIT 10
   `).all(applicantKey);
@@ -1051,7 +1052,7 @@ router.get('/by-applicant/:key', authenticateToken, (req, res) => {
            emotion_confusion, emotion_stress, emotion_positive,
            advice, actions, transcript_length, created_at
     FROM sukuukun_speech_analyses
-    WHERE applicant_key = ?
+    WHERE TRIM(applicant_key) = ? COLLATE ${keyCollation}
     ORDER BY created_at DESC
     LIMIT 10
   `).all(applicantKey);

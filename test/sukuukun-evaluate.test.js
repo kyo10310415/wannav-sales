@@ -33,11 +33,17 @@ beforeEach(() => {
   process.env.OPENAI_API_KEY = 'fixture-api-key';
 });
 
-function evaluate() {
+function evaluate(applicant = { applicantKey: 'fixture-applicant' }) {
   return localFetch(`http://127.0.0.1:${server.address().port}/api/sukuukun/evaluate`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ transcript, applicantKey: 'fixture-applicant' })
+    body: JSON.stringify({ transcript, ...applicant })
+  });
+}
+
+function historyFor(key) {
+  return localFetch(`http://127.0.0.1:${server.address().port}/api/sukuukun/by-applicant/${encodeURIComponent(key)}`, {
+    headers: { Authorization: `Bearer ${token}` }
   });
 }
 
@@ -76,6 +82,69 @@ test('既存の採点指示をGPT-6.2 Solに送り、同じ形式の結果を履
   assert.equal(saved.applicant_key, 'fixture-applicant');
   assert.equal(saved.total_score, 72);
   assert.deepEqual(JSON.parse(saved.result_json), evaluation);
+
+  const history = await historyFor('fixture-applicant');
+  assert.equal(history.status, 200);
+  assert.deepEqual((await history.json()).evaluations.map(row => row.total_score), [72]);
+});
+
+test('履歴の書き込みに失敗した場合は保存エラーを返し、再採点で1件保存する', async (t) => {
+  db.exec(`
+    CREATE TEMP TRIGGER reject_evaluation BEFORE INSERT ON sukuukun_evaluations
+    BEGIN SELECT RAISE(ABORT, 'fixture blocked write'); END
+  `);
+  t.after(() => db.exec('DROP TRIGGER IF EXISTS reject_evaluation'));
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    status: 'completed',
+    output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '{"total_score":60}' }] }]
+  }));
+
+  const result = await evaluate();
+  assert.equal(result.status, 503);
+  assert.match((await result.json()).error, /履歴に保存できませんでした/);
+  const history = await historyFor('fixture-applicant');
+  assert.deepEqual((await history.json()).evaluations, []);
+
+  db.exec('DROP TRIGGER reject_evaluation');
+  const retry = await evaluate();
+  assert.equal(retry.status, 200);
+  const updatedHistory = await historyFor('fixture-applicant');
+  assert.deepEqual((await updatedHistory.json()).evaluations.map(row => row.total_score), [60]);
+});
+
+test('氏名だけで採点した場合も氏名をキーとして過去結果から取得できる', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    status: 'completed',
+    output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '{"total_score":60}' }] }]
+  }));
+
+  const result = await evaluate({ applicantName: 'テスト応募者' });
+  assert.equal(result.status, 200);
+  const history = await historyFor('テスト応募者');
+  assert.deepEqual((await history.json()).evaluations.map(row => row.total_score), [60]);
+});
+
+test('採点応答の形式が不正な場合は画面で判別できる応答を返す', async (t) => {
+  const raw = '採点結果を返します。';
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    status: 'completed',
+    output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: raw }] }]
+  }));
+
+  const result = await evaluate();
+  assert.deepEqual(await result.json(), { raw, parseError: true });
+  const history = await historyFor('fixture-applicant');
+  assert.deepEqual((await history.json()).evaluations, []);
+});
+
+test('応募者のメールアドレスにパーセント記号や表記差があっても保存済み履歴を取得する', async () => {
+  const insert = db.prepare('INSERT INTO sukuukun_evaluations (applicant_key, total_score) VALUES (?, ?)');
+  insert.run(' Email%tag@Example.test ', 60);
+  insert.run('email-other@example.test', 90);
+
+  const history = await historyFor('email%tag@example.test');
+  assert.equal(history.status, 200);
+  assert.deepEqual((await history.json()).evaluations.map(row => row.total_score), [60]);
 });
 
 test('OpenAI APIキーが空欄ならAPIを呼ばずに設定を案内する', async (t) => {

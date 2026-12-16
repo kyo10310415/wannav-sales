@@ -312,7 +312,7 @@ const SukuukunModal = {
         document.getElementById('skm-result').innerHTML = `
           <div class="alert alert-error" style="margin-bottom:12px">
             <i class="fas fa-exclamation-triangle"></i>
-            <span>JSON解析に失敗しました。生のレスポンスを表示します。</span>
+            <span>採点結果を読み取れなかったため、履歴に保存できませんでした。</span>
           </div>
           <pre style="font-size:12px;background:#f9fafb;padding:12px;border-radius:8px;white-space:pre-wrap;overflow-x:auto">${Utils.escHtml(data.raw||'')}</pre>
           ${this._retryBtn()}`;
